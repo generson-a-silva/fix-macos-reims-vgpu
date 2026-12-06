@@ -1,0 +1,13 @@
+{
+  "file_format_version": "1.1.2",
+  "layer": {
+    "name": "VK_LAYER_reims_pascal_fix",
+    "type": "GLOBAL",
+    "library_path": "./libreims_pascal_fix.so",
+    "api_version": "1.4.0",
+    "implementation_version": "1",
+    "description": "reims-vgpu fixes for NVIDIA Pascal: hides VK_NV_linear_color_attachment, optional single queue and FIFO (QEMU only, loaded only with REIMS_PASCAL_FIX_ENABLE=1)",
+    "enable_environment": { "REIMS_PASCAL_FIX_ENABLE": "1" },
+    "disable_environment": { "REIMS_PASCAL_FIX_DISABLE": "1" }
+  }
+}
