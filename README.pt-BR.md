@@ -71,6 +71,7 @@ Esse comando instala a camada para o usuário atual, em `~/.local/share/vulkan/i
 
 ```bash
 ./install.sh --extension-only   # somente a correção 1
+./install.sh --on-demand        # carrega a camada só quando REIMS_PASCAL_FIX_ENABLE=1 existir
 sudo ./install.sh --system      # para todos os usuários, em /etc/vulkan/implicit_layer.d
 ./uninstall.sh                  # remove (com sudo, remove também a instalação do sistema)
 ```
@@ -78,10 +79,13 @@ sudo ./install.sh --system      # para todos os usuários, em /etc/vulkan/implic
 Depois, basta iniciar a VM normalmente. A saída do QEMU deve mostrar:
 
 ```
+reims-pascal-fix 1.1.0: hide=VK_NV_linear_color_attachment single-queue=on fifo=on
 reims-pascal-fix: hiding VK_NV_linear_color_attachment
-reims-pascal-fix: single queue per family
-reims-pascal-fix: MAILBOX hidden, presenting with FIFO
 ```
+
+A primeira linha mostra as correções ativas; a segunda confirma que o driver ofereceu a extensão e que a camada a removeu. Fora do QEMU, a camada não imprime nada.
+
+O `--on-demand` instala um manifest com `enable_environment`, e assim o carregador do Vulkan só carrega a camada em processos iniciados com `REIMS_PASCAL_FIX_ENABLE=1`. Todos os outros programas rodam sem ela. Use esse modo com um script de inicialização próprio; o OSX-REIMS precisa do modo padrão, porque não dá para mudar o ambiente dele.
 
 ## Configuração
 
@@ -98,13 +102,14 @@ Quando os arquivos do usuário não existem, são usados os arquivos em `/etc/re
 
 ## Como funciona
 
-O arquivo `src/reims_pascal_fix.c` tem cerca de 260 linhas de C e não usa os cabeçalhos do Vulkan; somente os tipos necessários para a cadeia de chamadas são declarados manualmente. O código e os comentários estão em inglês.
+O arquivo `src/reims_pascal_fix.c` tem cerca de 500 linhas de C e não usa os cabeçalhos do Vulkan; somente os tipos necessários para a cadeia de chamadas são declarados manualmente. O estado fica guardado por instância e por dispositivo, com o ponteiro de despacho do handle como chave e protegido por um mutex, então várias instâncias e dispositivos podem existir ao mesmo tempo. O código e os comentários estão em inglês.
 
 Ele se conecta ao carregador pelas estruturas `VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO` e `LOADER_DEVICE_CREATE_INFO` e intercepta somente:
 
 - `vkEnumerateDeviceExtensionProperties` (correção 1);
 - `vkGetPhysicalDeviceQueueFamilyProperties`, `...2` e `...2KHR` (correção 2);
-- `vkGetPhysicalDeviceSurfacePresentModesKHR` (correção 3).
+- `vkGetPhysicalDeviceSurfacePresentModesKHR`, `...PresentModes2EXT` e a lista de modos compatíveis de `vkGetPhysicalDeviceSurfaceCapabilities2KHR` (correção 3);
+- `vkCreateDevice` (remove uma extensão escondida se alguém a ativar mesmo assim), `vkDestroyInstance` e `vkDestroyDevice` (controle interno).
 
 Todo o resto vai direto para a próxima camada ou para o driver.
 
@@ -119,6 +124,17 @@ cp "$(command -v vulkaninfo)" /tmp/qemu-system-test
 /tmp/qemu-system-test --summary 2>&1 | grep reims-pascal-fix   # as três correções
 vulkaninfo --summary 2>&1 | grep -c reims-pascal-fix           # 0: em silêncio fora do QEMU
 ```
+
+### Testes unitários
+
+```sh
+make test
+```
+
+Compila a camada com `-Wall -Wextra -Werror` e roda o `tests/check.sh`, com um `HOME` temporário, para não envolver uma cópia já instalada:
+
+- `tests/multi-instance.c` mantém duas instâncias e dois dispositivos vivos, destrói primeiro o mais novo e continua usando o mais antigo; depois, cria e destrói instâncias em duas threads. Roda com as correções forçadas por variáveis, sem variáveis (nada pode mudar) e com `REIMS_PASCAL_FIX_DISABLE=1`.
+- `vulkaninfo`, normal e renomeado para `qemu-system-test`: as correções e a linha de status dentro, nada fora.
 
 ### Teste de fumaça com o macOS de verdade
 

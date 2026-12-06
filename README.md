@@ -68,6 +68,7 @@ This installs the layer for the current user, in `~/.local/share/vulkan/implicit
 
 ```bash
 ./install.sh --extension-only   # only fix 1
+./install.sh --on-demand        # load the layer only when REIMS_PASCAL_FIX_ENABLE=1 is set
 sudo ./install.sh --system      # for every user, in /etc/vulkan/implicit_layer.d
 ./uninstall.sh                  # remove (use sudo to remove the system install too)
 ```
@@ -75,10 +76,13 @@ sudo ./install.sh --system      # for every user, in /etc/vulkan/implicit_layer.
 Start the VM as usual. The QEMU output should contain:
 
 ```
+reims-pascal-fix 1.1.0: hide=VK_NV_linear_color_attachment single-queue=on fifo=on
 reims-pascal-fix: hiding VK_NV_linear_color_attachment
-reims-pascal-fix: single queue per family
-reims-pascal-fix: MAILBOX hidden, presenting with FIFO
 ```
+
+The first line shows the active fixes; the second confirms the driver offered the extension and the layer removed it. Outside QEMU the layer prints nothing.
+
+`--on-demand` installs a manifest with `enable_environment`, so the Vulkan loader only loads the layer in processes started with `REIMS_PASCAL_FIX_ENABLE=1`. Every other program runs without it. Use it with your own launch script; OSX-REIMS needs the default mode, since its environment can't be changed.
 
 ## Configuration
 
@@ -95,13 +99,14 @@ Files under `/etc/reims-pascal-fix/` are used when the user files don't exist.
 
 ## How it works
 
-`src/reims_pascal_fix.c` is a single C file, about 260 lines, with no Vulkan headers. Only the few types the dispatch chain needs are declared by hand.
+`src/reims_pascal_fix.c` is a single C file, about 500 lines, with no Vulkan headers. Only the few types the dispatch chain needs are declared by hand. State is kept per instance and per device, keyed by the handle's dispatch pointer and protected by a mutex, so several instances and devices can live side by side.
 
 It hooks into the loader through `VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO` / `LOADER_DEVICE_CREATE_INFO` and intercepts only:
 
 - `vkEnumerateDeviceExtensionProperties` (fix 1);
 - `vkGetPhysicalDeviceQueueFamilyProperties`, `...2` and `...2KHR` (fix 2);
-- `vkGetPhysicalDeviceSurfacePresentModesKHR` (fix 3).
+- `vkGetPhysicalDeviceSurfacePresentModesKHR`, `...PresentModes2EXT` and the compatible-modes list of `vkGetPhysicalDeviceSurfaceCapabilities2KHR` (fix 3);
+- `vkCreateDevice` (drops a hidden extension if a caller enables it anyway), `vkDestroyInstance` and `vkDestroyDevice` (bookkeeping).
 
 Everything else goes straight to the next layer or the driver.
 
@@ -116,6 +121,17 @@ cp "$(command -v vulkaninfo)" /tmp/qemu-system-test
 /tmp/qemu-system-test --summary 2>&1 | grep reims-pascal-fix   # the three fixes
 vulkaninfo --summary 2>&1 | grep -c reims-pascal-fix           # 0: silent outside QEMU
 ```
+
+### Unit tests
+
+```sh
+make test
+```
+
+Builds the layer with `-Wall -Wextra -Werror` and runs `tests/check.sh`, using a temporary `HOME` so an installed copy is not involved:
+
+- `tests/multi-instance.c` keeps two instances and two devices alive, destroys the newest first and keeps using the oldest, then creates and destroys instances from two threads. It runs with the fixes forced on through variables, with no variables (nothing may change) and with `REIMS_PASCAL_FIX_DISABLE=1`.
+- `vulkaninfo`, normally and renamed to `qemu-system-test`: the fixes and the status line inside, nothing outside.
 
 ### Smoke test with the real guest
 
