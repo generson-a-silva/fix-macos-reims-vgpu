@@ -6,6 +6,8 @@ A small Vulkan layer that lets macOS guests run on **NVIDIA Pascal GPUs** (teste
 
 The layer is called `VK_LAYER_reims_pascal_fix`, and its files, settings and log lines use the `reims-pascal-fix` prefix.
 
+Full write-up, with the whole investigation: https://genersonsilva.com.br/artigos/macos-vm-gtx-1050-ti/
+
 ## Background
 
 reims-vgpu adds an `apple-gfx-pci` device to QEMU. macOS uses it through its own paravirtual GPU driver (AppleParavirtGPU), and the Metal commands sent by the guest are translated to Vulkan on the host by the [metal2vulkan](https://github.com/steelbrain/metal2vulkan) runtime. On AMD (RADV) and on lavapipe this works out of the box. On a GTX 1050 Ti with driver 580, two problems showed up.

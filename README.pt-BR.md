@@ -6,6 +6,8 @@ Camada Vulkan que permite rodar o macOS como convidado em **placas NVIDIA Pascal
 
 A camada se chama `VK_LAYER_reims_pascal_fix`, e os arquivos, configurações e mensagens de log usam o prefixo `reims-pascal-fix`.
 
+Artigo completo, com toda a investigação: https://genersonsilva.com.br/artigos/macos-vm-gtx-1050-ti/
+
 ## Contexto
 
 O reims-vgpu adiciona ao QEMU um dispositivo chamado `apple-gfx-pci`, que o macOS reconhece através do seu próprio driver de GPU paravirtual (AppleParavirtGPU). Os comandos Metal enviados pelo sistema convidado são traduzidos para Vulkan no hospedeiro pelo runtime [metal2vulkan](https://github.com/steelbrain/metal2vulkan). Em placas AMD (driver RADV) e no lavapipe (renderização por software), isso funciona sem ajustes. No entanto, em uma GTX 1050 Ti com o driver 580, surgiram dois problemas.
