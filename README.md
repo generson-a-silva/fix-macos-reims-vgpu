@@ -1,0 +1,117 @@
+# fix-macos-reims-vgpu
+
+**English** | [Português](README.pt-BR.md)
+
+A small Vulkan layer that lets macOS guests run on **NVIDIA Pascal GPUs** (tested on a GTX 1050 Ti) through [reims-vgpu](https://github.com/steelbrain/reims-vgpu). Without it, macOS installs fine but the screen stays black at Setup Assistant. With only the first fix, the desktop shows up but flickers.
+
+The layer is called `VK_LAYER_reims_pascal_fix`, and its files, settings and log lines use the `reims-pascal-fix` prefix.
+
+## Background
+
+reims-vgpu adds an `apple-gfx-pci` device to QEMU. macOS uses it through its own paravirtual GPU driver (AppleParavirtGPU), and the Metal commands sent by the guest are translated to Vulkan on the host by the [metal2vulkan](https://github.com/steelbrain/metal2vulkan) runtime. On AMD (RADV) and on lavapipe this works out of the box. On a GTX 1050 Ti with driver 580, two problems showed up.
+
+### 1. Black screen at Setup Assistant
+
+The guest is alive (VoiceOver talks, the cursor moves), but nothing else is drawn.
+
+metal2vulkan has two ways to deal with textures that live in guest memory, imported on the host with `VK_EXT_external_memory_host`:
+
+- **linear path:** when the driver exposes `VK_NV_linear_color_attachment`, it renders in place into linear images over the imported memory;
+- **shadowed path:** otherwise it renders into a regular "shadow" image, copying texels in before each use and back after each write.
+
+The NVIDIA driver exposes the extension on Pascal, so the linear path is chosen, and on this hardware it produces no visible output. RADV and lavapipe don't have the extension, use the shadowed path and render correctly. That difference is what pointed to the cause.
+
+**Fix 1:** hide `VK_NV_linear_color_attachment` from `vkEnumerateDeviceExtensionProperties`. metal2vulkan falls back to the shadowed path and Setup Assistant appears.
+
+### 2. Flicker
+
+With the screen working, some regions blink for a frame, showing old or empty content. It is easy to reproduce by clicking the desktop after playing a video, and it also shows up during boot. It happens at 60 Hz and gets worse at 120 Hz.
+
+In the shadowed path, the texture the guest renders to and the texture the host presents are different runtime objects backed by the same memory. NVIDIA exposes 16 graphics queues in a single family, and work spread across parallel queues is not ordered against that shared memory. Sometimes the host reads it before the shadow copy back is done. RADV and lavapipe expose a single queue, so everything is serialized there.
+
+**Fix 2:** report `queueCount = 1` in `vkGetPhysicalDeviceQueueFamilyProperties` (and the `2`/`2KHR` variants). The flicker is gone.
+
+### 3. FIFO present mode (optional)
+
+The layer can also remove `VK_PRESENT_MODE_MAILBOX_KHR` from the present modes, so the QEMU window uses FIFO. It was tested as a flicker fix first and did **not** solve it alone, but it stayed in the final setup that has been in daily use. On KDE Plasma with driver 580 MAILBOX is not offered anyway. On GNOME it is.
+
+Things that were tried and made no difference to the flicker: forcing FIFO, turning `DontCare` loads into `Load` in metal2vulkan, and always copying the whole shadow texture back.
+
+## Tested setup
+
+| | |
+|---|---|
+| CPU | Intel Xeon E5-2680 v4 (Broadwell-EP) |
+| GPU | NVIDIA GeForce GTX 1050 Ti (Pascal), driver 580 |
+| Hosts | Ubuntu 26.04 (GNOME, Wayland) and Manjaro-based distro (KDE Plasma, Wayland) |
+| Guest | macOS 15.7 (24H241) |
+| reims-vgpu | `c099dd5a`, metal2vulkan `720ef1ce` |
+
+Other Pascal cards should behave the same, since the extension and the queue layout come from the driver, but this was not tested. Turing and newer cards were not tested either.
+
+## Install
+
+Requirements: `gcc`, `make` and the Vulkan loader. No Vulkan headers are needed.
+
+```bash
+git clone https://github.com/generson-a-silva/fix-macos-reims-vgpu.git
+cd fix-macos-reims-vgpu
+./install.sh
+```
+
+This installs the layer for the current user, in `~/.local/share/vulkan/implicit_layer.d`, with all three fixes enabled. Other options:
+
+```bash
+./install.sh --extension-only   # only fix 1
+sudo ./install.sh --system      # for every user, in /etc/vulkan/implicit_layer.d
+./uninstall.sh                  # remove (use sudo to remove the system install too)
+```
+
+Start the VM as usual. The QEMU output should contain:
+
+```
+reims-pascal-fix: hiding VK_NV_linear_color_attachment
+reims-pascal-fix: single queue per family
+reims-pascal-fix: MAILBOX hidden, presenting with FIFO
+```
+
+## Configuration
+
+By default the layer only acts on processes named `qemu-system*`. Games and other Vulkan apps are not touched.
+
+| Fix | File (read only by QEMU) | Environment variable (any process) |
+|---|---|---|
+| hide extensions | always on in QEMU | `REIMS_PASCAL_FIX_HIDE_EXTENSIONS=VK_ext_a,VK_ext_b` |
+| single queue | `~/.config/reims-pascal-fix/single-queue` (empty file) | `REIMS_PASCAL_FIX_SINGLE_QUEUE=1` (or `0` to turn off) |
+| FIFO | `~/.config/reims-pascal-fix/present-mode` containing `fifo` | `REIMS_PASCAL_FIX_PRESENT_MODE=fifo` |
+| whole layer off | | `REIMS_PASCAL_FIX_DISABLE=1` |
+
+Files under `/etc/reims-pascal-fix/` are used when the user files don't exist.
+
+## How it works
+
+`src/reims_pascal_fix.c` is a single C file, about 260 lines, with no Vulkan headers. Only the few types the dispatch chain needs are declared by hand.
+
+It hooks into the loader through `VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO` / `LOADER_DEVICE_CREATE_INFO` and intercepts only:
+
+- `vkEnumerateDeviceExtensionProperties` (fix 1);
+- `vkGetPhysicalDeviceQueueFamilyProperties`, `...2` and `...2KHR` (fix 2);
+- `vkGetPhysicalDeviceSurfacePresentModesKHR` (fix 3).
+
+Everything else goes straight to the next layer or the driver.
+
+## Known limits
+
+- **Not an upstream fix.** These are workarounds. The proper fix belongs in metal2vulkan: either the linear path on Pascal or the cross-queue synchronization for aliased memory.
+- **Single queue costs parallelism.** No visible slowdown was noticed on desktop use.
+- **Boot tearing remains.** Before the paravirtual driver loads, the EFI framebuffer is shown with a diagonal tear. This is unrelated to the layer and only cosmetic.
+- **`VK_EXT_external_memory_host` is required.** Hiding it makes the runtime abort; there is no dma-buf-only path.
+
+## Credits
+
+- [reims-vgpu](https://github.com/steelbrain/reims-vgpu) and [metal2vulkan](https://github.com/steelbrain/metal2vulkan) by steelbrain, which do all the heavy lifting.
+- This repository only contains the layer and the notes on how the problems were found.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

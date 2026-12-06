@@ -1,0 +1,120 @@
+# fix-macos-reims-vgpu
+
+[English](README.md) | **Português**
+
+Camada Vulkan que permite rodar o macOS como convidado em **placas NVIDIA Pascal** (testado em uma GTX 1050 Ti) através do [reims-vgpu](https://github.com/steelbrain/reims-vgpu). Sem ela, o macOS instala normalmente, mas a tela fica preta no Assistente de Configuração. Somente com a primeira correção, a área de trabalho aparece, mas com piscadas (flicker).
+
+A camada se chama `VK_LAYER_reims_pascal_fix`, e os arquivos, configurações e mensagens de log usam o prefixo `reims-pascal-fix`.
+
+## Contexto
+
+O reims-vgpu adiciona ao QEMU um dispositivo chamado `apple-gfx-pci`, que o macOS reconhece através do seu próprio driver de GPU paravirtual (AppleParavirtGPU). Os comandos Metal enviados pelo sistema convidado são traduzidos para Vulkan no hospedeiro pelo runtime [metal2vulkan](https://github.com/steelbrain/metal2vulkan). Em placas AMD (driver RADV) e no lavapipe (renderização por software), isso funciona sem ajustes. No entanto, em uma GTX 1050 Ti com o driver 580, surgiram dois problemas.
+
+### 1. Tela preta no Assistente de Configuração
+
+O sistema está funcionando, pois o VoiceOver fala e o cursor se move, mas nada além disso é desenhado.
+
+O metal2vulkan tem dois caminhos para lidar com texturas que ficam na memória do convidado e que são importadas no hospedeiro com `VK_EXT_external_memory_host`:
+
+- **caminho linear:** quando o driver oferece a extensão `VK_NV_linear_color_attachment`, a renderização é feita direto em imagens lineares sobre a memória importada;
+- **caminho sombreado:** caso contrário, a renderização é feita em uma imagem comum, a "sombra", e os dados são copiados para ela antes de cada uso e de volta depois de cada escrita.
+
+O driver da NVIDIA oferece essa extensão na Pascal, então o caminho linear é escolhido, e nesse hardware ele não gera imagem. Já o RADV e o lavapipe não têm a extensão, usam o caminho sombreado e mostram a tela normalmente. Foi essa diferença que apontou a causa.
+
+**Correção 1:** esconder `VK_NV_linear_color_attachment` da lista de extensões do dispositivo. Com isso, o metal2vulkan passa a usar o caminho sombreado e o Assistente de Configuração aparece.
+
+### 2. Flicker
+
+Com a tela funcionando, algumas regiões piscam por um quadro, mostrando conteúdo antigo ou vazio. O problema aparece com facilidade ao clicar na área de trabalho depois de reproduzir um vídeo, e também durante a inicialização. Ocorre a 60 Hz e piora a 120 Hz.
+
+No caminho sombreado, a textura onde o convidado desenha e a textura que o hospedeiro apresenta são objetos diferentes do runtime, porém sobre a mesma memória. A NVIDIA oferece 16 filas gráficas paralelas em uma única família, e o trabalho distribuído entre elas não fica ordenado em relação a essa memória compartilhada. Ou seja, às vezes o hospedeiro lê a memória antes de a cópia de volta da sombra terminar. O RADV e o lavapipe oferecem uma única fila, então tudo acaba serializado.
+
+**Correção 2:** informar `queueCount = 1` em `vkGetPhysicalDeviceQueueFamilyProperties` e nas variantes `2`/`2KHR`. Com uma única fila, o flicker desaparece.
+
+### 3. Modo de apresentação FIFO (opcional)
+
+A camada também pode tirar o modo `MAILBOX` da lista de modos de apresentação, fazendo a janela do QEMU usar FIFO, que é sincronizado com a taxa de atualização da tela. Essa foi a primeira hipótese testada para o flicker e, sozinha, **não** resolveu. No entanto, ela foi mantida na configuração final, que está em uso no dia a dia. No KDE Plasma com o driver 580 o MAILBOX nem é oferecido; já no GNOME é.
+
+Outras tentativas que não fizeram diferença no flicker:
+- forçar o modo FIFO;
+- trocar os carregamentos `DontCare` por `Load` no metal2vulkan;
+- copiar sempre a textura sombra inteira de volta.
+
+## Ambiente testado
+
+| | |
+|---|---|
+| CPU | Intel Xeon E5-2680 v4 (Broadwell-EP) |
+| GPU | NVIDIA GeForce GTX 1050 Ti (Pascal), driver 580 |
+| Hospedeiros | Ubuntu 26.04 (GNOME, Wayland) e distribuição baseada no Manjaro (KDE Plasma, Wayland) |
+| Convidado | macOS 15.7 (24H241) |
+| reims-vgpu | `c099dd5a`, metal2vulkan `720ef1ce` |
+
+Outras placas Pascal devem ter o mesmo comportamento, pois tanto a extensão quanto a quantidade de filas vêm do driver, mas isso não foi testado. Placas Turing ou mais novas também não foram testadas.
+
+## Instalação
+
+Requisitos: `gcc`, `make` e o carregador Vulkan (vulkan-icd-loader). Não é preciso ter os cabeçalhos do Vulkan.
+
+```bash
+git clone https://github.com/generson-a-silva/fix-macos-reims-vgpu.git
+cd fix-macos-reims-vgpu
+./install.sh
+```
+
+Esse comando instala a camada para o usuário atual, em `~/.local/share/vulkan/implicit_layer.d`, com as três correções ligadas. Outras opções:
+
+```bash
+./install.sh --extension-only   # somente a correção 1
+sudo ./install.sh --system      # para todos os usuários, em /etc/vulkan/implicit_layer.d
+./uninstall.sh                  # remove (com sudo, remove também a instalação do sistema)
+```
+
+Depois, basta iniciar a VM normalmente. A saída do QEMU deve mostrar:
+
+```
+reims-pascal-fix: hiding VK_NV_linear_color_attachment
+reims-pascal-fix: single queue per family
+reims-pascal-fix: MAILBOX hidden, presenting with FIFO
+```
+
+## Configuração
+
+Por padrão, a camada só age em processos com nome `qemu-system*`, ou seja, jogos e outros programas Vulkan não são afetados.
+
+| Correção | Arquivo (lido só pelo QEMU) | Variável de ambiente (qualquer processo) |
+|---|---|---|
+| esconder extensões | sempre ligada no QEMU | `REIMS_PASCAL_FIX_HIDE_EXTENSIONS=VK_ext_a,VK_ext_b` |
+| fila única | `~/.config/reims-pascal-fix/single-queue` (arquivo vazio) | `REIMS_PASCAL_FIX_SINGLE_QUEUE=1` (ou `0` para desligar) |
+| FIFO | `~/.config/reims-pascal-fix/present-mode` contendo `fifo` | `REIMS_PASCAL_FIX_PRESENT_MODE=fifo` |
+| desligar a camada | | `REIMS_PASCAL_FIX_DISABLE=1` |
+
+Quando os arquivos do usuário não existem, são usados os arquivos em `/etc/reims-pascal-fix/`.
+
+## Como funciona
+
+O arquivo `src/reims_pascal_fix.c` tem cerca de 260 linhas de C e não usa os cabeçalhos do Vulkan; somente os tipos necessários para a cadeia de chamadas são declarados manualmente. O código e os comentários estão em inglês.
+
+Ele se conecta ao carregador pelas estruturas `VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO` e `LOADER_DEVICE_CREATE_INFO` e intercepta somente:
+
+- `vkEnumerateDeviceExtensionProperties` (correção 1);
+- `vkGetPhysicalDeviceQueueFamilyProperties`, `...2` e `...2KHR` (correção 2);
+- `vkGetPhysicalDeviceSurfacePresentModesKHR` (correção 3).
+
+Todo o resto vai direto para a próxima camada ou para o driver.
+
+## Limitações conhecidas
+
+- **Não é uma correção definitiva.** São contornos; a correção de verdade deve ser feita no metal2vulkan, seja no caminho linear da Pascal, seja na sincronização entre filas para memória compartilhada.
+- **A fila única reduz o paralelismo.** No uso normal da área de trabalho não foi percebida lentidão.
+- **O rasgo na inicialização continua.** Antes de o driver paravirtual carregar, o framebuffer da EFI aparece com um rasgo na diagonal. Isso não tem relação com a camada e é apenas visual.
+- **`VK_EXT_external_memory_host` é obrigatória.** Ao escondê-la, o runtime aborta, pois não existe caminho só com dma-buf.
+
+## Créditos
+
+- O [reims-vgpu](https://github.com/steelbrain/reims-vgpu) e o [metal2vulkan](https://github.com/steelbrain/metal2vulkan), do steelbrain, fazem todo o trabalho pesado.
+- Este repositório contém apenas a camada e as anotações de como os problemas foram encontrados.
+
+## Licença
+
+MIT. Veja o arquivo [LICENSE](LICENSE).
