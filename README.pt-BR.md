@@ -37,7 +37,7 @@ A causa provável é uma corrida entre filas. No caminho sombreado, a textura on
 
 ### 3. Modo de apresentação FIFO (opcional)
 
-A camada também pode tirar o modo `MAILBOX` da lista de modos de apresentação, fazendo a janela do QEMU usar FIFO, que é sincronizado com a taxa de atualização da tela. Essa foi a primeira hipótese testada para o flicker e, sozinha, **não** resolveu. No entanto, ela foi mantida na configuração final, que está em uso no dia a dia. No KDE Plasma com o driver 580 o MAILBOX nem é oferecido; já no GNOME é.
+A camada também pode tirar o modo `MAILBOX` da lista de modos de apresentação, fazendo a janela do QEMU usar FIFO, que é sincronizado com a taxa de atualização da tela. Essa foi a primeira hipótese testada para o flicker e, sozinha, **não** resolveu. No entanto, ela foi mantida na configuração final, que está em uso no dia a dia. No KDE Plasma com o driver 580 o MAILBOX nem é oferecido; já no GNOME é, e lá o FIFO fez diferença: com MAILBOX, o MotionMark mediu a taxa de quadros do convidado pela metade (45 fps em vez de 90 fps; veja [Limitações conhecidas](#limitações-conhecidas)).
 
 Outras tentativas que não fizeram diferença no flicker:
 - forçar o modo FIFO;
@@ -159,7 +159,15 @@ O limite de 0,12 separa as três. O teste também precisa **reprovar** com `REIM
 ## Limitações conhecidas
 
 - **Não é uma correção definitiva.** São contornos; a correção de verdade deve ser feita no metal2vulkan, seja no caminho linear da Pascal, seja na sincronização entre filas para memória compartilhada.
-- **A fila única reduz o paralelismo.** No uso normal da área de trabalho não foi percebida lentidão.
+- **Custo de desempenho.** Medido com o MotionMark 1.3.2 no Safari, 3 execuções por configuração, na VM de teste (GNOME Wayland, monitor de 120 Hz, convidado em 1920×1080):
+
+  | Configuração | Pontuações | Média ± desvio | Taxa-alvo |
+  |---|---|---|---|
+  | todas as correções | 196,48 · 220,13 · 216,85 | 211,15 ± 12,81 | 90 fps |
+  | sem fila única | 221,06 · 212,67 · 217,14 | 216,96 ± 4,20 | 90 fps |
+  | sem FIFO | 496,33 · 525,38 · 537,42 | 519,71 ± 21,12 | 45 fps |
+
+  O custo da fila única fica dentro do ruído: não é mensurável. As pontuações sem FIFO **não são comparáveis**: o MotionMark escolhe a taxa-alvo pela cadência de quadros do navegador e pontua a complexidade sustentada nela. Sem FIFO, a cadência medida caiu à metade (45 fps), e a meta mais baixa gera números maiores. O FIFO não custa nada e mantém a taxa de quadros.
 - **O rasgo na inicialização continua.** Antes de o driver paravirtual carregar, o framebuffer da EFI aparece com um rasgo na diagonal. Isso não tem relação com a camada e é apenas visual.
 - **`VK_EXT_external_memory_host` é obrigatória.** Ao escondê-la, o runtime aborta, pois não existe caminho só com dma-buf.
 

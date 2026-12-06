@@ -37,7 +37,7 @@ The likely cause is a race between queues. In the shadowed path, the texture the
 
 ### 3. FIFO present mode (optional)
 
-The layer can also remove `VK_PRESENT_MODE_MAILBOX_KHR` from the present modes, so the QEMU window uses FIFO. It was tested as a flicker fix first and did **not** solve it alone, but it stayed in the final setup that has been in daily use. On KDE Plasma with driver 580 MAILBOX is not offered anyway. On GNOME it is.
+The layer can also remove `VK_PRESENT_MODE_MAILBOX_KHR` from the present modes, so the QEMU window uses FIFO. It was tested as a flicker fix first and did **not** solve it alone, but it stayed in the final setup that has been in daily use. On KDE Plasma with driver 580 MAILBOX is not offered anyway. On GNOME it is, and there FIFO turned out to matter: with MAILBOX, MotionMark measured the guest's frame rate at half (45 fps instead of 90 fps; see [Known limits](#known-limits)).
 
 Things that were tried and made no difference to the flicker: forcing FIFO, turning `DontCare` loads into `Load` in metal2vulkan, and always copying the whole shadow texture back.
 
@@ -156,7 +156,15 @@ A threshold of 0.12 separates them. The test must also **fail** with `REIMS_PASC
 ## Known limits
 
 - **Not an upstream fix.** These are workarounds. The proper fix belongs in metal2vulkan: either the linear path on Pascal or the cross-queue synchronization for aliased memory.
-- **Single queue costs parallelism.** No visible slowdown was noticed on desktop use.
+- **Performance cost.** Measured with MotionMark 1.3.2 in Safari, 3 runs per setup, on the test VM (GNOME Wayland, 120 Hz monitor, 1920×1080 guest):
+
+  | Setup | Scores | Mean ± SD | Target frame rate |
+  |---|---|---|---|
+  | all fixes | 196.48 · 220.13 · 216.85 | 211.15 ± 12.81 | 90 fps |
+  | without single queue | 221.06 · 212.67 · 217.14 | 216.96 ± 4.20 | 90 fps |
+  | without FIFO | 496.33 · 525.38 · 537.42 | 519.71 ± 21.12 | 45 fps |
+
+  The single queue's cost is within the noise: not measurable. The scores without FIFO are **not comparable**: MotionMark picks its target frame rate from the browser's frame cadence and scores the complexity sustained at it. Without FIFO the cadence it measured was half (45 fps), so the lower target gives higher numbers. FIFO costs nothing and keeps the frame rate up.
 - **Boot tearing remains.** Before the paravirtual driver loads, the EFI framebuffer is shown with a diagonal tear. This is unrelated to the layer and only cosmetic.
 - **`VK_EXT_external_memory_host` is required.** Hiding it makes the runtime abort; there is no dma-buf-only path.
 
