@@ -46,8 +46,11 @@ Things that were tried and made no difference to the flicker: forcing FIFO, turn
 | Hosts | Ubuntu 26.04 (GNOME, Wayland) and Manjaro-based distro (KDE Plasma, Wayland) |
 | Guest | macOS 15.7 (24H241) |
 | reims-vgpu | `c099dd5a`, metal2vulkan `720ef1ce` |
+| How the VM was run | [OSX-REIMS](https://www.osx-reims.com) 0.6.0 on Ubuntu; a plain QEMU command line on the Manjaro-based host |
 
 Other Pascal cards should behave the same, since the extension and the queue layout come from the driver, but this was not tested. Turing and newer cards were not tested either.
+
+The macOS VM itself was installed and run with [OSX-REIMS](https://www.osx-reims.com), a project by Universo Hackintosh that brings reims-vgpu and an already configured macOS VM together on Ubuntu. The layer does not depend on it: it works with any QEMU started with reims-vgpu's `apple-gfx-pci` device, and it was also tested that way.
 
 ## Install
 
@@ -110,7 +113,8 @@ Everything else goes straight to the next layer or the driver.
 ## Credits
 
 - [reims-vgpu](https://github.com/steelbrain/reims-vgpu) and [metal2vulkan](https://github.com/steelbrain/metal2vulkan) by steelbrain, which do all the heavy lifting.
-- This repository only contains the layer and the notes on how the problems were found.
+- [OSX-REIMS](https://www.osx-reims.com) by Universo Hackintosh, used to install and run the configured macOS VM in these tests.
+- This repository only contains the layer and the notes on how the problems were found. It is not affiliated with reims-vgpu, OSX-REIMS or Universo Hackintosh.
 
 ## License
 

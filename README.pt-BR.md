@@ -49,8 +49,11 @@ Outras tentativas que não fizeram diferença no flicker:
 | Hospedeiros | Ubuntu 26.04 (GNOME, Wayland) e distribuição baseada no Manjaro (KDE Plasma, Wayland) |
 | Convidado | macOS 15.7 (24H241) |
 | reims-vgpu | `c099dd5a`, metal2vulkan `720ef1ce` |
+| Execução da VM | [OSX-REIMS](https://www.osx-reims.com) 0.6.0 no Ubuntu; linha de comando do QEMU na distribuição baseada no Manjaro |
 
 Outras placas Pascal devem ter o mesmo comportamento, pois tanto a extensão quanto a quantidade de filas vêm do driver, mas isso não foi testado. Placas Turing ou mais novas também não foram testadas.
+
+A máquina virtual do macOS foi instalada e executada com o [OSX-REIMS](https://www.osx-reims.com), projeto do Universo Hackintosh que reúne o reims-vgpu e uma VM do macOS já configurada no Ubuntu. A camada não depende dele, pois funciona com qualquer QEMU iniciado com o dispositivo `apple-gfx-pci` do reims-vgpu, e também foi testada dessa forma.
 
 ## Instalação
 
@@ -113,7 +116,8 @@ Todo o resto vai direto para a próxima camada ou para o driver.
 ## Créditos
 
 - O [reims-vgpu](https://github.com/steelbrain/reims-vgpu) e o [metal2vulkan](https://github.com/steelbrain/metal2vulkan), do steelbrain, fazem todo o trabalho pesado.
-- Este repositório contém apenas a camada e as anotações de como os problemas foram encontrados.
+- O [OSX-REIMS](https://www.osx-reims.com), do Universo Hackintosh, usado para instalar e executar a VM do macOS já configurada nestes testes.
+- Este repositório contém apenas a camada e as anotações de como os problemas foram encontrados. Ele não tem vínculo com o reims-vgpu, o OSX-REIMS ou o Universo Hackintosh.
 
 ## Licença
 
