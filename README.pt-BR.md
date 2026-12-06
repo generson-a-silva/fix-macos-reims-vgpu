@@ -108,6 +108,36 @@ Ele se conecta ao carregador pelas estruturas `VK_STRUCTURE_TYPE_LOADER_INSTANCE
 
 Todo o resto vai direto para a próxima camada ou para o driver.
 
+## Testes
+
+### Verificação rápida, sem VM
+
+Renomeie uma cópia do `vulkaninfo` para que a camada a trate como o QEMU:
+
+```sh
+cp "$(command -v vulkaninfo)" /tmp/qemu-system-test
+/tmp/qemu-system-test --summary 2>&1 | grep reims-pascal-fix   # as três correções
+vulkaninfo --summary 2>&1 | grep -c reims-pascal-fix           # 0: em silêncio fora do QEMU
+```
+
+### Teste de fumaça com o macOS de verdade
+
+Depois de qualquer atualização (driver, reims-vgpu, a camada), a pergunta é simples: o macOS ainda chega à tela de login? Dá para automatizar pelo socket QMP do QEMU, sem janela:
+
+1. Inicie a VM sobre overlays qcow2 descartáveis (`qemu-img create -f qcow2 -b <disco> -F qcow2 overlay.qcow2`), com `-display none`, `REIMS_VGPU_WINDOW=0` e `-qmp unix:qmp.sock,server=on,wait=off`.
+2. A cada 15 s, capture a tela com `screendump` pelo QMP.
+3. **Aprove** quando duas capturas seguidas parecerem a tela de login; **reprove** se isso não acontecer em 6 minutos. Encerre com o comando `quit` do QMP.
+
+Contar pixels não pretos não basta: a tela de boot da EFI (cinza, com a maçã) é 100% não preta. Comparar cada captura com uma captura de referência da tela de login funciona bem. RMSE medido (`compare -metric RMSE` do ImageMagick, normalizado, em 480×270) contra a referência:
+
+| Tela | Amostras não pretas | RMSE |
+|---|---|---|
+| login | 99% | 0,03 |
+| tela preta (problema 1) | 0% | 0,23 |
+| boot da EFI | 100% | 0,59 |
+
+O limite de 0,12 separa as três. O teste também precisa **reprovar** com `REIMS_PASCAL_FIX_DISABLE=1`; caso contrário, ele não prova nada.
+
 ## Limitações conhecidas
 
 - **Não é uma correção definitiva.** São contornos; a correção de verdade deve ser feita no metal2vulkan, seja no caminho linear da Pascal, seja na sincronização entre filas para memória compartilhada.

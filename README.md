@@ -105,6 +105,36 @@ It hooks into the loader through `VK_STRUCTURE_TYPE_LOADER_INSTANCE_CREATE_INFO`
 
 Everything else goes straight to the next layer or the driver.
 
+## Testing
+
+### Quick check without a VM
+
+Rename a copy of `vulkaninfo` so the layer treats it as QEMU:
+
+```sh
+cp "$(command -v vulkaninfo)" /tmp/qemu-system-test
+/tmp/qemu-system-test --summary 2>&1 | grep reims-pascal-fix   # the three fixes
+vulkaninfo --summary 2>&1 | grep -c reims-pascal-fix           # 0: silent outside QEMU
+```
+
+### Smoke test with the real guest
+
+After any update (driver, reims-vgpu, the layer), the question is simple: does the guest still reach the login screen? It can be automated with QEMU's QMP socket, without a window:
+
+1. Boot the VM on throwaway qcow2 overlays (`qemu-img create -f qcow2 -b <disk> -F qcow2 overlay.qcow2`), with `-display none`, `REIMS_VGPU_WINDOW=0` and `-qmp unix:qmp.sock,server=on,wait=off`.
+2. Every 15 s, take a `screendump` over QMP.
+3. **Pass** when two captures in a row look like the login screen; **fail** if that doesn't happen within 6 minutes. Quit with the QMP `quit` command.
+
+Counting non-black pixels is not enough: the EFI boot screen (grey, with the Apple logo) is 100% non-black. Comparing each capture with a reference screenshot of the login screen works well. Measured RMSE (ImageMagick `compare -metric RMSE`, normalized, at 480×270) against the reference:
+
+| Screen | Non-black samples | RMSE |
+|---|---|---|
+| login | 99% | 0.03 |
+| black screen (bug 1) | 0% | 0.23 |
+| EFI boot screen | 100% | 0.59 |
+
+A threshold of 0.12 separates them. The test must also **fail** with `REIMS_PASCAL_FIX_DISABLE=1`, otherwise it proves nothing.
+
 ## Known limits
 
 - **Not an upstream fix.** These are workarounds. The proper fix belongs in metal2vulkan: either the linear path on Pascal or the cross-queue synchronization for aliased memory.
