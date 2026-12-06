@@ -29,9 +29,11 @@ The NVIDIA driver exposes the extension on Pascal, so the linear path is chosen,
 
 With the screen working, some regions blink for a frame, showing old or empty content. It is easy to reproduce by clicking the desktop after playing a video, and it also shows up during boot. It happens at 60 Hz and gets worse at 120 Hz.
 
-In the shadowed path, the texture the guest renders to and the texture the host presents are different runtime objects backed by the same memory. NVIDIA exposes 16 graphics queues in a single family, and work spread across parallel queues is not ordered against that shared memory. Sometimes the host reads it before the shadow copy back is done. RADV and lavapipe expose a single queue, so everything is serialized there.
+NVIDIA exposes 16 graphics queues in a single family; RADV and lavapipe expose one, and never showed the flicker. With more than one queue, the guest also stalls at times: reims-vgpu logs `waiter N waited 2s for stamp ...` with commands pending, and the guest can freeze. Neither problem has shown up with a single queue.
 
-**Fix 2:** report `queueCount = 1` in `vkGetPhysicalDeviceQueueFamilyProperties` (and the `2`/`2KHR` variants). The flicker is gone.
+The likely cause is a race between queues. In the shadowed path, the texture the guest renders to and the texture the host presents are different runtime objects backed by the same memory, and work spread across parallel queues may not be ordered against that shared memory, so the host can read it before the shadow copy back is done. **This is not proven:** the Khronos synchronization validation (1.4.341), run with and without the single queue while reproducing the flicker, reported no hazard on images or across queues. It does not see accesses made outside Vulkan, such as the guest CPU writing the same pages, so the race may be there.
+
+**Fix 2:** report `queueCount = 1` in `vkGetPhysicalDeviceQueueFamilyProperties` (and the `2`/`2KHR` variants). Everything runs on one queue, and both the flicker and the stalls are gone.
 
 ### 3. FIFO present mode (optional)
 

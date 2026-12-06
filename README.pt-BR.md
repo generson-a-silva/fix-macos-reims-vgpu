@@ -29,9 +29,11 @@ O driver da NVIDIA oferece essa extensão na Pascal, então o caminho linear é 
 
 Com a tela funcionando, algumas regiões piscam por um quadro, mostrando conteúdo antigo ou vazio. O problema aparece com facilidade ao clicar na área de trabalho depois de reproduzir um vídeo, e também durante a inicialização. Ocorre a 60 Hz e piora a 120 Hz.
 
-No caminho sombreado, a textura onde o convidado desenha e a textura que o hospedeiro apresenta são objetos diferentes do runtime, porém sobre a mesma memória. A NVIDIA oferece 16 filas gráficas paralelas em uma única família, e o trabalho distribuído entre elas não fica ordenado em relação a essa memória compartilhada. Ou seja, às vezes o hospedeiro lê a memória antes de a cópia de volta da sombra terminar. O RADV e o lavapipe oferecem uma única fila, então tudo acaba serializado.
+A NVIDIA oferece 16 filas gráficas paralelas em uma única família; o RADV e o lavapipe oferecem uma, e nunca mostraram o flicker. Com mais de uma fila, o convidado também trava às vezes: o reims-vgpu registra `waiter N waited 2s for stamp ...` com comandos pendentes, e o convidado pode congelar. Nenhum dos dois problemas apareceu com uma única fila.
 
-**Correção 2:** informar `queueCount = 1` em `vkGetPhysicalDeviceQueueFamilyProperties` e nas variantes `2`/`2KHR`. Com uma única fila, o flicker desaparece.
+A causa provável é uma corrida entre filas. No caminho sombreado, a textura onde o convidado desenha e a textura que o hospedeiro apresenta são objetos diferentes do runtime, porém sobre a mesma memória, e o trabalho distribuído entre filas paralelas pode não ficar ordenado em relação a essa memória; assim, o hospedeiro pode ler a memória antes de a cópia de volta da sombra terminar. **Isso não está provado:** a validação de sincronização da Khronos (1.4.341), rodada com e sem a fila única enquanto o flicker era reproduzido, não apontou conflito em imagens nem entre filas. Ela não enxerga acessos feitos fora do Vulkan, como o processador do convidado escrevendo nas mesmas páginas, então a corrida pode estar aí.
+
+**Correção 2:** informar `queueCount = 1` em `vkGetPhysicalDeviceQueueFamilyProperties` e nas variantes `2`/`2KHR`. Tudo passa a rodar numa única fila, e tanto o flicker quanto os travamentos desaparecem.
 
 ### 3. Modo de apresentação FIFO (opcional)
 
