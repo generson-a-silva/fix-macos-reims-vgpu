@@ -110,6 +110,10 @@ Everything else goes straight to the next layer or the driver.
 - **Boot tearing remains.** Before the paravirtual driver loads, the EFI framebuffer is shown with a diagonal tear. This is unrelated to the layer and only cosmetic.
 - **`VK_EXT_external_memory_host` is required.** Hiding it makes the runtime abort; there is no dma-buf-only path.
 
+## How this was made
+
+The investigation and the fixes were done with the help of Claude, through the Claude Desktop app, over several hours of debugging and many test runs: comparing NVIDIA against lavapipe, reading the metal2vulkan source, frame-by-frame analysis of screen recordings, and trying hypotheses that were later ruled out (FIFO, `DontCare` loads, full shadow copy-back) before reaching the single-queue fix. Every fix was tested on the real VM before being kept.
+
 ## Credits
 
 - [reims-vgpu](https://github.com/steelbrain/reims-vgpu) and [metal2vulkan](https://github.com/steelbrain/metal2vulkan) by steelbrain, which do all the heavy lifting.

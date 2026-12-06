@@ -113,6 +113,10 @@ Todo o resto vai direto para a próxima camada ou para o driver.
 - **O rasgo na inicialização continua.** Antes de o driver paravirtual carregar, o framebuffer da EFI aparece com um rasgo na diagonal. Isso não tem relação com a camada e é apenas visual.
 - **`VK_EXT_external_memory_host` é obrigatória.** Ao escondê-la, o runtime aborta, pois não existe caminho só com dma-buf.
 
+## Como foi feito
+
+A investigação e as correções foram feitas com a ajuda do Claude, pelo aplicativo Claude Desktop, depois de várias horas de investigação e testes diversos. Entre eles, a comparação entre o driver da NVIDIA e o lavapipe, a leitura do código do metal2vulkan, a análise quadro a quadro de gravações da tela e hipóteses que acabaram descartadas (FIFO, carregamentos `DontCare`, cópia completa da sombra) até chegar na fila única. Cada correção foi testada na VM real antes de ser mantida.
+
 ## Créditos
 
 - O [reims-vgpu](https://github.com/steelbrain/reims-vgpu) e o [metal2vulkan](https://github.com/steelbrain/metal2vulkan), do steelbrain, fazem todo o trabalho pesado.
