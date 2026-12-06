@@ -51,6 +51,7 @@ Things that were tried and made no difference to the flicker: forcing FIFO, turn
 | Guest | macOS 15.7 (24H241) |
 | reims-vgpu | `c099dd5a`, metal2vulkan `720ef1ce` |
 | How the VM was run | [OSX-REIMS](https://www.osx-reims.com) 0.6.0 on Ubuntu; a plain QEMU command line on the Manjaro-based host |
+| Layer version | 1.1.0 tested on the real VM through OSX-REIMS (fullscreen, Wayland, stock QEMU binary) and on a test VM over throwaway overlays (smoke test, synchronization validation, MotionMark) |
 
 Other Pascal cards should behave the same, since the extension and the queue layout come from the driver, but this was not tested. Turing and newer cards were not tested either.
 

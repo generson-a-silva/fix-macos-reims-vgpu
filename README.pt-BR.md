@@ -54,6 +54,7 @@ Outras tentativas que não fizeram diferença no flicker:
 | Convidado | macOS 15.7 (24H241) |
 | reims-vgpu | `c099dd5a`, metal2vulkan `720ef1ce` |
 | Execução da VM | [OSX-REIMS](https://www.osx-reims.com) 0.6.0 no Ubuntu; linha de comando do QEMU na distribuição baseada no Manjaro |
+| Versão da camada | 1.1.0, testada na VM real pelo OSX-REIMS (tela cheia, Wayland, binário original do QEMU) e numa VM de teste sobre overlays descartáveis (teste de fumaça, validação de sincronização, MotionMark) |
 
 Outras placas Pascal devem ter o mesmo comportamento, pois tanto a extensão quanto a quantidade de filas vêm do driver, mas isso não foi testado. Placas Turing ou mais novas também não foram testadas.
 
